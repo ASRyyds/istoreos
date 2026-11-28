@@ -59,17 +59,16 @@ jobs:
     - name: 更新 feeds 并引入主流代理官方源
       run: |
         git checkout -- feeds.conf.default
-        # PassWall 官方依赖及主程序
-        echo "src-git passwall_packages https://github.com/xiaorouji/openwrt-passwall-packages.git;main" >> feeds.conf.default
-        echo "src-git passwall https://github.com/xiaorouji/openwrt-passwall.git;main" >> feeds.conf.default
-        # Nikki (原 OpenWrt-mihomo) 官方源
-        echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
-        # OpenClash 官方源
-        echo "src-git openclash https://github.com/vernesong/OpenClash.git;master" >> feeds.conf.default
-        # HomeProxy (Sing-box) 官方源
-        echo "src-git homeproxy https://github.com/immortalwrt/homeproxy.git;master" >> feeds.conf.default
+        echo "src-git passwall_packages https://github.com/OpenWrt-Passwall/openwrt-passwall-packages.git" >> feeds.conf.default
+        echo "src-git passwall https://github.com/OpenWrt-Passwall/openwrt-passwall.git" >> feeds.conf.default
+        echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git" >> feeds.conf.default
+        echo "src-git openclash https://github.com/vernesong/OpenClash.git" >> feeds.conf.default
         ./scripts/feeds update -a
         ./scripts/feeds install -a
+
+        # HomeProxy 为单包结构，必须直接 clone 到 package 目录
+        rm -rf package/homeproxy
+        git clone --depth=1 https://github.com/immortalwrt/homeproxy.git package/homeproxy
 
     - name: 注入 TurboACC 及内核加速补丁
       run: |
@@ -82,17 +81,15 @@ jobs:
         if [ -f "config/.config" ]; then
           cp config/.config .config
         else
-          cat > .config <<EOF
+          cat > .config << 'EOF'
         CONFIG_TARGET_ramips=y
         CONFIG_TARGET_ramips_mt7621=y
         CONFIG_TARGET_ramips_mt7621_DEVICE_qihoo_360t6gs=y
-        # 推荐基础与性能插件
         CONFIG_PACKAGE_luci-app-turboacc=y
         CONFIG_PACKAGE_zram-swap=y
         CONFIG_PACKAGE_luci-app-ttyd=y
         CONFIG_PACKAGE_luci-app-upnp=y
         CONFIG_PACKAGE_luci-app-autoreboot=y
-        # 代理插件默认勾选 Nikki（进 menuconfig 后可按需改选 PW/OP/HomeProxy）
         CONFIG_PACKAGE_luci-app-nikki=y
         EOF
         fi
@@ -133,15 +130,14 @@ jobs:
         ls -lh output/
 
     - name: 上传 Artifact
-      if: always()
       uses: actions/upload-artifact@v4
       with:
         name: istoreos-360t6gs-${{ github.run_number }}
         path: output/
 
     - name: 发布 Release
-      if: github.event.inputs.release == 'true' && always()
-      uses: softprops/action-gh-release@v1
+      if: github.event.inputs.release == 'true' && success()
+      uses: softprops/action-gh-release@v2
       with:
         tag_name: 360t6gs-build-${{ github.run_number }}
         name: iStoreOS 24.10 for 360 T6GS (Build ${{ github.run_number }})
