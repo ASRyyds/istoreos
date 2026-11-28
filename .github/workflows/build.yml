@@ -1,4 +1,4 @@
-name: Build ImmortalWrt 25.12
+name: Build iStoreOS 24.10
 
 on:
   workflow_dispatch:
@@ -23,6 +23,9 @@ on:
 env:
   TZ: Asia/Shanghai
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -31,7 +34,7 @@ jobs:
     - name: 检出仓库
       uses: actions/checkout@v4
       with:
-        ref: openwrt-25.12
+        ref: istoreos-24.10
         fetch-depth: 0
 
     - name: 安装依赖
@@ -58,6 +61,7 @@ jobs:
 
     - name: 加载配置或生成默认
       run: |
+        rm -rf tmp
         if [ -f "config/.config" ]; then
           cp config/.config .config
           make defconfig
@@ -69,9 +73,9 @@ jobs:
       if: github.event.inputs.ssh == 'true'
       uses: owenthereal/action-upterm@v1
       timeout-minutes: 30
-      with: 
+      with:
         limit-access-to-actor: true
-    
+
     - name: 下载
       run: |
         make download -j$(nproc)
@@ -90,15 +94,15 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: firmware-${{ github.run_number }}
+        name: istoreos-firmware-${{ github.run_number }}
         path: output/
 
     - name: 发布 Release
       if: github.event.inputs.release == 'true' && always()
       uses: softprops/action-gh-release@v1
       with:
-        tag_name: build-${{ github.run_number }}
-        name: ImmortalWrt 25.12 Build ${{ github.run_number }}
+        tag_name: istoreos-build-${{ github.run_number }}
+        name: iStoreOS 24.10 Build ${{ github.run_number }}
         files: output/*
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
