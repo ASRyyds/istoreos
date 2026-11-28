@@ -1,4 +1,4 @@
-name: Build iStoreOS 24.10
+name: Build iStoreOS 24.10 (360 T6GS)
 
 on:
   workflow_dispatch:
@@ -31,13 +31,18 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
+    - name: 释放磁盘空间
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h
+
     - name: 检出仓库
       uses: actions/checkout@v4
       with:
         ref: istoreos-24.10
         fetch-depth: 0
 
-    - name: 安装依赖
+    - name: 安装编译依赖
       run: |
         sudo apt-get update
         sudo apt-get install -y \
@@ -51,23 +56,48 @@ jobs:
           xsltproc mkisofs protobuf-compiler \
           golang-go
 
-    - name: 恢复原始 feeds 并追加自定义源
+    - name: 更新 feeds 并引入主流代理官方源
       run: |
         git checkout -- feeds.conf.default
-        echo "src-git turboacc https://github.com/chenmozhijin/luci-app-turboacc.git" >> feeds.conf.default
-        echo "src-git small https://github.com/kenzok8/small" >> feeds.conf.default
+        # PassWall 官方依赖及主程序
+        echo "src-git passwall_packages https://github.com/xiaorouji/openwrt-passwall-packages.git;main" >> feeds.conf.default
+        echo "src-git passwall https://github.com/xiaorouji/openwrt-passwall.git;main" >> feeds.conf.default
+        # Nikki (原 OpenWrt-mihomo) 官方源
+        echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
+        # OpenClash 官方源
+        echo "src-git openclash https://github.com/vernesong/OpenClash.git;master" >> feeds.conf.default
+        # HomeProxy (Sing-box) 官方源
+        echo "src-git homeproxy https://github.com/immortalwrt/homeproxy.git;master" >> feeds.conf.default
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
-    - name: 加载配置或生成默认
+    - name: 注入 TurboACC 及内核加速补丁
+      run: |
+        curl -sSL https://raw.githubusercontent.com/chenmozhijin/turboacc/luci/add_turboacc.sh -o add_turboacc.sh
+        bash add_turboacc.sh
+
+    - name: 校验 360 T6GS 并加载默认配置
       run: |
         rm -rf tmp
         if [ -f "config/.config" ]; then
           cp config/.config .config
-          make defconfig
         else
-          make defconfig
+          cat > .config <<EOF
+        CONFIG_TARGET_ramips=y
+        CONFIG_TARGET_ramips_mt7621=y
+        CONFIG_TARGET_ramips_mt7621_DEVICE_qihoo_360t6gs=y
+        # 推荐基础与性能插件
+        CONFIG_PACKAGE_luci-app-turboacc=y
+        CONFIG_PACKAGE_zram-swap=y
+        CONFIG_PACKAGE_luci-app-ttyd=y
+        CONFIG_PACKAGE_luci-app-upnp=y
+        CONFIG_PACKAGE_luci-app-autoreboot=y
+        # 代理插件默认勾选 Nikki（进 menuconfig 后可按需改选 PW/OP/HomeProxy）
+        CONFIG_PACKAGE_luci-app-nikki=y
+        EOF
         fi
+        make defconfig
+        grep -q "DEVICE_qihoo_360t6gs" tmp/.targetinfo || { echo "错误：未检测到 360t6gs，请检查 mt7621.mk！"; exit 1; }
 
     - name: SSH 连接
       if: github.event.inputs.ssh == 'true'
@@ -76,33 +106,45 @@ jobs:
       with:
         limit-access-to-actor: true
 
-    - name: 下载
+    - name: 缓存源码下载目录 (dl)
+      uses: actions/cache@v4
+      with:
+        path: dl
+        key: istoreos-24.10-mt7621-dl-${{ hashFiles('.config') }}
+        restore-keys: |
+          istoreos-24.10-mt7621-dl-
+
+    - name: 同步配置并下载源码
       run: |
+        make defconfig
         make download -j$(nproc)
         find dl -size -1024c -exec rm -f {} \;
 
-    - name: 编译
-      run: make -j$(nproc) V=s
+    - name: 编译固件
+      run: |
+        make -j$(nproc) || make -j1 V=s
 
-    - name: 整理输出
+    - name: 整理 360 T6GS 输出文件
       run: |
         mkdir -p output
-        cp -r bin/targets/*/*/* output/ 2>/dev/null || true
+        cp -r bin/targets/ramips/mt7621/*360t6gs* output/ 2>/dev/null || true
+        cp bin/targets/ramips/mt7621/sha256sums output/ 2>/dev/null || true
+        cp .config output/config.seed
         ls -lh output/
 
     - name: 上传 Artifact
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: istoreos-firmware-${{ github.run_number }}
+        name: istoreos-360t6gs-${{ github.run_number }}
         path: output/
 
     - name: 发布 Release
       if: github.event.inputs.release == 'true' && always()
       uses: softprops/action-gh-release@v1
       with:
-        tag_name: istoreos-build-${{ github.run_number }}
-        name: iStoreOS 24.10 Build ${{ github.run_number }}
+        tag_name: 360t6gs-build-${{ github.run_number }}
+        name: iStoreOS 24.10 for 360 T6GS (Build ${{ github.run_number }})
         files: output/*
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
