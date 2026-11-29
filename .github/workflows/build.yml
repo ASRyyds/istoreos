@@ -1,4 +1,4 @@
-name: Build iStoreOS 24.10 
+name: Build iStoreOS 24.10 (360 T6GS)
 
 on:
   workflow_dispatch:
@@ -54,7 +54,7 @@ jobs:
           file wget libelf-dev libtool-bin ecj fastjar \
           java-propose-classpath python3-pyelftools \
           xsltproc mkisofs protobuf-compiler \
-          golang-go
+          golang-go ccache
 
     - name: 更新 feeds 并引入主流代理官方源
       run: |
@@ -66,7 +66,6 @@ jobs:
         ./scripts/feeds update -a
         ./scripts/feeds install -a
 
-        # HomeProxy 为单包结构，必须直接 clone 到 package 目录
         rm -rf package/homeproxy
         git clone --depth=1 https://github.com/immortalwrt/homeproxy.git package/homeproxy
 
@@ -85,6 +84,9 @@ jobs:
         CONFIG_TARGET_ramips=y
         CONFIG_TARGET_ramips_mt7621=y
         CONFIG_TARGET_ramips_mt7621_DEVICE_qihoo_360t6gs=y
+        CONFIG_PACKAGE_luci=y
+        CONFIG_PACKAGE_uhttpd=y
+        CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
         CONFIG_PACKAGE_luci-app-turboacc=y
         CONFIG_PACKAGE_zram-swap=y
         CONFIG_PACKAGE_luci-app-ttyd=y
@@ -103,19 +105,23 @@ jobs:
       with:
         limit-access-to-actor: true
 
-    - name: 缓存源码下载目录 (dl)
+    - name: 缓存编译环境与源码
       uses: actions/cache@v4
       with:
-        path: dl
-        key: istoreos-24.10-mt7621-dl-${{ hashFiles('.config') }}
+        path: |
+          dl
+          .ccache
+          ~/.cache/go-build
+        key: istoreos-24.10-mt7621-v2-${{ github.run_id }}
         restore-keys: |
-          istoreos-24.10-mt7621-dl-
+          istoreos-24.10-mt7621-v2-
 
     - name: 同步配置并下载源码
       run: |
+        echo "CONFIG_CCACHE=y" >> .config
         make defconfig
         make download -j$(nproc)
-        find dl -size -1024c -exec rm -f {} \;
+        find dl -maxdepth 1 -size -1024c -exec rm -f {} \;
 
     - name: 编译固件
       run: |
