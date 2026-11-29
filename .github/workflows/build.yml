@@ -1,4 +1,4 @@
-name: Build iStoreOS 24.10 (360 T6GS)
+name: Build iStoreOS 24.10 
 
 on:
   workflow_dispatch:
